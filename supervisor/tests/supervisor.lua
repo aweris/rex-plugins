@@ -8,6 +8,7 @@ local blocks = {
 local rex = { block = {}, session = {}, tui = {} }
 
 function rex.plugin() end
+function rex.on() end
 function rex.tui.style() end
 function rex.block_type()
   return panel

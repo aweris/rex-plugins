@@ -33,6 +33,27 @@ local function refresh(self)
   return result
 end
 
+-- Server events include other sessions. Weak keys let Rex release closed panels.
+local panels = setmetatable({}, { __mode = "k" })
+local function changed()
+  -- Coalesce bursts into one scan per panel.
+  for board in pairs(panels) do
+    if not board.cache.refresh_pending then
+      board.cache.refresh_pending = true
+      board:after(0.25, function()
+        board.cache.refresh_pending = nil
+        pcall(refresh, board)
+      end)
+    end
+  end
+end
+rex.on("terminal.program_status_changed", changed)
+rex.on("terminal.program_status_removed", changed)
+rex.on("terminal.child_exited", changed)
+rex.on("session_view_changed", changed)
+rex.on("session_created", changed)
+rex.on("session_destroyed", changed)
+
 panel.methods.refresh = { title = "Refresh", keys = "r", args = {}, run = refresh }
 
 panel.methods.run_now = {
@@ -217,9 +238,9 @@ function panel:draw(f)
   if not c.loading then
     c.loading = true
     agent.attach(self, refresh)
-    rex.after(0, function()
+    panels[self] = true
+    self:after(0, function()
       refresh(self)
-      self:redraw()
     end)
   end
   local w, h = f.width, f.height
