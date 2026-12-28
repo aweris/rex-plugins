@@ -11,11 +11,17 @@ end
 function M.bind(opts, origin, window)
   local process = call(opts, "process")
   local fg = process.foreground or {}
-  assert(fg.name == "codex" and (fg.path or ""):match("/codex$"), "Open from a Codex terminal")
+  local child = process.child or {}
+  if fg.name ~= "codex" or not (fg.path or ""):match("/codex$") then
+    return false
+  end
+  if not (fg.pid and child.pid and origin.host_id and window) then
+    return false
+  end
   opts.paired = true
-  opts.pid, opts.path = assert(fg.pid), fg.path
-  opts.child = assert(process.child and process.child.pid)
-  opts.host, opts.window = assert(origin.host_id), assert(window)
+  opts.pid, opts.path, opts.child = fg.pid, fg.path, child.pid
+  opts.host, opts.window = origin.host_id, window
+  return true
 end
 
 local function status(opts)

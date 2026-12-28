@@ -13,8 +13,7 @@ local once = { run = command }
 for _, invalid in ipairs({
   { agent = { command = {} } },
   { agent = { run = "mock" } },
-  { agent = { run = "paired", command = command } },
-  { agent = { run = "paired", cwd = "." } },
+  { agent = { run = "paired" } },
   { agent = { run = command, prompt = "replace", instructions = "extend" } },
   { agent = { command = command }, schedule = { every = "1m" } },
   { agent = once, schedule = { every = "0s" } },
@@ -24,9 +23,15 @@ for _, invalid in ipairs({
   assert(not pcall(agent.configure, invalid), "invalid configuration accepted")
 end
 
-local default = agent.configure({ agent = once }).prompt
-local extra = agent.configure({ agent = { run = command, instructions = "Only inspect" } })
-assert(extra.prompt:find(default, 1, true) == 1 and extra.prompt:find("Only inspect", 1, true))
+local default = agent.configure({})
+assert(default.paired and not default.every)
+local scheduled = agent.configure({ schedule = { every = "5m" } })
+assert(scheduled.paired and scheduled.every == 300)
+assert(not agent.configure({ agent = once }).paired)
+local extra = agent.configure({ agent = { instructions = "Only inspect" } })
+assert(
+  extra.prompt:find(default.prompt, 1, true) == 1 and extra.prompt:find("Only inspect", 1, true)
+)
 local opts = agent.configure({
   agent = { run = command, prompt = "Custom" },
   schedule = { every = "5m", ttl = "1h" },

@@ -50,17 +50,14 @@ end
 function M.configure(opts)
   validate_keys(opts, { agent = true, schedule = true })
   local a = opts.agent
-  if a == nil and opts.schedule == nil then
-    return {}
+  if a == nil then
+    a = {}
   end
   validate_keys(a, { command = true, run = true, cwd = true, prompt = true, instructions = true })
   validate_command(a.command)
-  if a.run == "paired" then
-    assert(not a.command and not a.cwd, "Paired runs use the existing Codex process and directory")
-  else
-    validate_command(a.run)
-  end
-  assert(a.command or a.run, "Set agent.command or agent.run")
+  validate_command(a.run)
+  local paired = not a.command and not a.run
+  assert(not (paired and a.cwd), "agent.cwd requires a command")
   assert(not (a.prompt and a.instructions), "Choose prompt or instructions")
   for _, key in ipairs({ "cwd", "prompt", "instructions" }) do
     local v = a[key]
@@ -73,9 +70,9 @@ function M.configure(opts)
   if a.instructions then
     prompt = prompt .. "\n\n" .. a.instructions
   end
-  local config = { command = a.command, run = a.run, cwd = a.cwd, prompt = prompt }
+  local config = { command = a.command, run = a.run, paired = paired, cwd = a.cwd, prompt = prompt }
   if opts.schedule ~= nil then
-    assert(a.run, "Scheduling requires agent.run")
+    assert(paired or a.run, "Scheduling a separate agent requires agent.run")
     validate_keys(opts.schedule, { every = true, ttl = true })
     config.every = duration(opts.schedule.every)
     if opts.schedule.ttl ~= nil then
@@ -140,7 +137,7 @@ function M.status(self)
     interactive = s.worker ~= nil,
     running = s.job ~= nil or s.pending == true,
     message = self.cache.message,
-    scheduled = s.next_at ~= nil,
+    scheduled = s.next_at ~= nil or (opts.every ~= nil and not s.started_at),
     next_at = s.next_at,
     expires_at = s.expires_at,
   }
@@ -148,7 +145,7 @@ end
 
 local function launch(self, scheduled)
   if not self.options.enabled then
-    return "Configure agent.run first"
+    return "Open from Codex or configure a background command"
   end
   if self.state.job or self.state.pending then
     return "Run in progress"

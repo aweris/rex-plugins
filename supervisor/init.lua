@@ -1,5 +1,5 @@
 local agent = require("aweris.supervisor.agent")
-local config = {}
+local config = agent.configure({})
 
 if not rex.plugin then
   rex.log("warn", "Session supervisor requires Rex with Lua block support")
@@ -78,16 +78,23 @@ rex.action({
 
 local job = "Session supervisor run"
 
--- A configured supervisor is unique on this server. Native detached blocks
--- let the run finish independently and remain discoverable across a reload.
-local function active()
+local function snapshot(session, block)
+  return assert(
+    rex.block.call("dev.aweris", "snapshot", { session_id = session, block_id = block })
+  )
+end
+
+-- Resolve runs by their own panel ID. Only opening a schedule inspects other panels.
+local function active(target, scheduled_only)
   local board, busy
   for _, session in ipairs(assert(rex.call("session.list")).sessions or {}) do
     local id = session.session_id
     local list = assert(rex.session.list_blocks({ session_id = id }))
     for _, b in ipairs(list.blocks or {}) do
-      if b.flavor == flavor then
-        board = { session = id, id = b.block_id, window = b.window_id, blocks = list.blocks }
+      if b.flavor == flavor and (not target or b.block_id == target) then
+        if not scheduled_only or snapshot(id, b.block_id).agent.scheduled then
+          board = { session = id, id = b.block_id, window = b.window_id, blocks = list.blocks }
+        end
       elseif b.creator_name == terminal and b.label == job then
         busy = true
       end
@@ -118,10 +125,10 @@ local function run(ctx, args)
   if args.every > 0 and (args.every ~= config.every or args.ttl ~= (config.ttl or 0)) then
     return { stop = true, message = "Schedule changed. Reopen the panel" }
   end
-  if (args.paired == true) ~= (config.run == "paired") then
+  if args.paired ~= config.paired or (not args.paired and not config.run) then
     return { stop = true, message = "Run mode changed. Reopen the panel" }
   end
-  local board, busy = active()
+  local board, busy = active(ctx.block_id)
   if
     not board
     or not board.window
@@ -142,7 +149,7 @@ local function run(ctx, args)
   if not paired then
     return { message = "Original pane unavailable" }
   end
-  if config.run == "paired" then
+  if config.paired then
     return { instructions = agent.instructions(config.prompt, board.session, board.id) }
   end
   if config.command then
@@ -187,6 +194,12 @@ local function open(ctx, view, window)
   local origin
   for _, block in ipairs(layer.blocks) do
     if block.flavor == flavor then
+      if config.paired and anchor ~= block.block_id then
+        assert(
+          snapshot(view.session_id, block.block_id).origin == anchor,
+          "The supervisor in this tab belongs to another terminal"
+        )
+      end
       assert(rex.session.focus_block({ block_id = block.block_id }))
       return { block_id = block.block_id }
     end
@@ -205,11 +218,15 @@ local function open(ctx, view, window)
     session = view.session_id,
     enabled = config.run ~= nil,
     interactive = config.command ~= nil,
-    every = config.every,
-    ttl = config.ttl,
   }
-  if config.run == "paired" then
-    require("aweris.supervisor.paired").bind(opts, origin, window.window_id)
+  if config.paired then
+    opts.enabled = require("aweris.supervisor.paired").bind(opts, origin, window.window_id)
+    if opts.enabled and config.every then
+      assert(not active(nil, true), "A supervisor is already scheduled on this server")
+    end
+  end
+  if opts.enabled then
+    opts.every, opts.ttl = config.every, config.ttl
   end
   local panel = rex.layout.block({
     flavor = flavor,
@@ -268,16 +285,15 @@ rex.action({
   end,
 })
 
+rex.action({
+  name = "aweris_supervisor_run",
+  title = "Run session supervisor",
+  args = { origin = "string", every = "number", ttl = "number", paired = "boolean" },
+  run = run,
+})
+
 return {
   setup = function(opts)
     config = agent.configure(opts)
-    if config.run then
-      rex.action({
-        name = "aweris_supervisor_run",
-        title = "Run session supervisor",
-        args = { origin = "string", every = "number", ttl = "number", paired = "boolean" },
-        run = run,
-      })
-    end
   end,
 }

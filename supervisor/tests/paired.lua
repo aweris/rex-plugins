@@ -49,7 +49,13 @@ function rex.block.call(_, method, args)
   return assert(replies[method], method)
 end
 
-paired.bind(board.options, origin, "tab")
+local process = replies.process
+process.foreground = { pid = 7, name = "sh", path = "/bin/sh" }
+assert(not paired.bind(board.options, origin, "tab"), "a shell was paired")
+process.foreground = fg
+assert(paired.bind(board.options, origin, "tab"))
+assert(#sent == 0, "opening the panel sent a request")
+
 local function refuse(object, key, value)
   local original = object[key]
   object[key] = value
