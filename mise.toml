@@ -1,0 +1,10 @@
+[tools]
+lua = "5.4.8"
+stylua = "2.7.0"
+task = "3.55.0"
+
+[tools."http:rex"]
+version = "1.1.0-preview.4"
+url = 'https://blob.superlogical.com/download/rex/preview/7d21151e83b8e4add3ca8c690a676058c9d47a90/rex-{{ os(macos="darwin") }}-{{ arch(x64="amd64") }}.zip'
+platforms.linux-x64.checksum = "sha256:ab85c902bfbc138f8b9b118be45494f0118d4eb077ad7e0507d19c1988c70916"
+platforms.macos-arm64.checksum = "sha256:d03d35c9a4f5c390a045e8e47f149b46d44baf1bacae6a1b0db926e8a0dbebfd"

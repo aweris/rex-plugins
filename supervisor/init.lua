@@ -1,0 +1,273 @@
+local agent = require("aweris.supervisor.agent")
+local config = {}
+
+if not rex.plugin then
+  rex.log("warn", "Session supervisor requires Rex with Lua block support")
+  return { setup = function() end }
+end
+
+rex.plugin({ name = "aweris.supervisor", module = "aweris.supervisor.block" })
+
+local terminal = "com.superlogical.terminal"
+local flavor = "dev.aweris.supervisor"
+local priority = { error = 5, blocked = 4, working = 3, done = 2, idle = 1 }
+
+-- A terminal can report several processes. Count it once for attention and
+-- show the most urgent activity across all terminals in its tab.
+local function activity(session_id, window)
+  local state, attention, partial = nil, 0, false
+  for _, layer in ipairs(window.layers or {}) do
+    for _, block in ipairs(layer.blocks or {}) do
+      if block.creator_name == terminal then
+        local status = rex.block.call(terminal, "program_status", {
+          session_id = session_id,
+          block_id = block.block_id,
+        })
+        if not status then
+          partial = true
+        end
+        local urgent = false
+        for _, record in ipairs(status and status.records or {}) do
+          if (priority[record.state] or 0) > (priority[state] or 0) then
+            state = record.state
+          end
+          if record.state == "blocked" or record.state == "error" then
+            urgent = true
+          end
+        end
+        if urgent then
+          attention = attention + 1
+        end
+      end
+    end
+  end
+  return state, attention, partial
+end
+
+-- The block's session API is scoped to its own session. This config action
+-- returns only the metadata it needs from other sessions on the same server.
+rex.action({
+  name = "aweris_supervisor_goals",
+  title = "Read session supervisor goals",
+  run = function()
+    local goals = {}
+    for _, session in ipairs(assert(rex.call("session.list")).sessions or {}) do
+      local id = session.session_id
+      local view = rex.session.view({ session_id = id })
+      local goal = { name = session.label ~= "" and session.label or id, id = id, attention = 0 }
+      if view then
+        goal.tabs = #(view.windows or {})
+        goal.windows = {}
+        for i, window in ipairs(view.windows or {}) do
+          local state, count, partial = activity(id, window)
+          goal.windows[i] = {
+            label = window.label ~= "" and window.label or "Tab " .. i,
+            state = state,
+          }
+          goal.attention = goal.attention + count
+          if partial then
+            goal.partial = true
+          end
+        end
+      end
+      goals[#goals + 1] = goal
+    end
+    return { goals = goals }
+  end,
+})
+
+local job = "Session supervisor run"
+
+-- A configured supervisor is unique on this server. Native detached blocks
+-- let the run finish independently and remain discoverable across a reload.
+local function active()
+  local board, busy
+  for _, session in ipairs(assert(rex.call("session.list")).sessions or {}) do
+    local id = session.session_id
+    local list = assert(rex.session.list_blocks({ session_id = id }))
+    for _, b in ipairs(list.blocks or {}) do
+      if b.flavor == flavor then
+        board = { session = id, id = b.block_id, window = b.window_id, blocks = list.blocks }
+      elseif b.creator_name == terminal and b.label == job then
+        busy = true
+      end
+    end
+  end
+  return board, busy
+end
+
+local function options(command, session, panel, origin, once)
+  local cwd = config.cwd
+  if not cwd then
+    local process =
+      assert(rex.block.call(terminal, "process", { session_id = session, block_id = origin }))
+    cwd = (process.foreground or {}).cwd or (process.child or {}).cwd
+    assert(cwd, "Cannot determine current directory, set agent.cwd")
+  end
+  return {
+    command = agent.argv(command, config.prompt, session, panel),
+    cwd = cwd,
+    shell = "none",
+    login = false,
+    exit = { on_completion = once },
+  }
+end
+
+local function run(ctx, args)
+  -- Config reloads can change the schedule while an old panel is still open.
+  if args.every > 0 and (args.every ~= config.every or args.ttl ~= (config.ttl or 0)) then
+    return { stop = true, message = "Schedule changed. Reopen the panel" }
+  end
+  local board, busy = active()
+  if
+    not board
+    or not board.window
+    or board.id ~= ctx.block_id
+    or board.session ~= ctx.session_id
+  then
+    return { message = "Open the supervisor first" }
+  end
+  if busy then
+    return { message = "Run in progress" }
+  end
+  local paired = false
+  for _, b in ipairs(board.blocks) do
+    if b.block_id == args.origin and b.creator_name == terminal and b.window_id == board.window then
+      paired = true
+    end
+  end
+  if not paired then
+    return { message = "Original pane unavailable" }
+  end
+  if config.command then
+    local status = rex.block.call(
+      terminal,
+      "program_status",
+      { session_id = board.session, block_id = args.origin }
+    )
+    if not status then
+      return { message = "Agent unavailable" }
+    end
+    for _, r in ipairs(status.records or {}) do
+      if r.state == "working" or r.state == "blocked" then
+        return { message = "Agent busy" }
+      end
+    end
+  end
+  local block, err = rex.session.new_block({
+    session_id = board.session,
+    label = job,
+    flavor = terminal .. ".shell",
+    options = options(config.run, board.session, board.id, args.origin, true),
+  })
+  if not block then
+    return { message = "Could not start " .. config.run[1] .. ": " .. tostring(err) }
+  end
+  return { block_id = block.block_id, message = "Run started" }
+end
+
+local function open(ctx, view, window)
+  if config.command or config.run then
+    local board, busy = active()
+    if board then
+      assert(board.session == view.session_id, "A supervisor is already open in " .. board.session)
+      assert(rex.session.focus_block({ block_id = board.id }))
+      return { block_id = board.id }
+    end
+    assert(not busy, "Run in progress")
+  end
+  local layer = window.layers[1]
+  local anchor = ctx.block_id or window.focused_block_id
+  local found = false
+  for _, block in ipairs(layer.blocks) do
+    if block.flavor == flavor then
+      assert(rex.session.focus_block({ block_id = block.block_id }))
+      return { block_id = block.block_id }
+    end
+    if block.block_id == anchor and block.creator_name == terminal then
+      found = true
+    end
+  end
+  assert(found, "Open the session supervisor from a tiled terminal")
+
+  -- Split above the whole tiled layout. Only size the initial split.
+  local tree = layer.layout
+  local size = rex.block.call(terminal, "size", { block_id = anchor }) or {}
+  local ratio = math.max(1 / 3, math.min(2 / 3, 56 / math.max(1, size.rows or 1)))
+  local panel = rex.layout.block({
+    flavor = flavor,
+    label = "Session supervisor",
+    options = {
+      origin = anchor,
+      session = view.session_id,
+      enabled = config.run ~= nil,
+      interactive = config.command ~= nil,
+      every = config.every,
+      ttl = config.ttl,
+    },
+  })
+  if config.command then
+    local tab = assert(
+      rex.session.new_window({ window_label = "Session supervisor", focus = true, layout = panel })
+    )
+    local id = tab.block_ids[1]
+    local ok, split = pcall(function()
+      return assert(rex.session.new_split({
+        anchor_id = id,
+        direction = "vertical",
+        side = "after",
+        ratio = ratio,
+        focus = false,
+        layout = rex.layout.block({
+          flavor = terminal .. ".shell",
+          label = "Supervisor agent",
+          options = options(config.command, view.session_id, id, anchor, false),
+        }),
+      }))
+    end)
+    if not ok then
+      -- Only the new, empty panel belongs to this failed launch.
+      rex.call("block.close", { session_id = view.session_id, block_id = id })
+      error(split)
+    end
+    assert(rex.block.call("dev.aweris", "bind", { block_id = id, worker = split.block_ids[1] }))
+    return { block_id = id }
+  end
+  local split = assert(rex.session.new_split({
+    anchor_id = tree.block_id or tree.split.split_id,
+    direction = "vertical",
+    side = "before",
+    ratio = ratio,
+    focus = true,
+    layout = panel,
+  }))
+  return { block_id = split.block_ids[1] }
+end
+
+rex.action({
+  name = "aweris_supervisor",
+  title = "Open session supervisor",
+  run = function(ctx)
+    local view = assert(rex.session.view({}))
+    for _, window in ipairs(view.windows or {}) do
+      if window.window_id == view.active_window_id then
+        return open(ctx, view, window)
+      end
+    end
+    error("Select a terminal first")
+  end,
+})
+
+return {
+  setup = function(opts)
+    config = agent.configure(opts)
+    if config.run then
+      rex.action({
+        name = "aweris_supervisor_run",
+        title = "Run session supervisor",
+        args = { origin = "string", every = "number", ttl = "number" },
+        run = run,
+      })
+    end
+  end,
+}

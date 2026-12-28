@@ -1,0 +1,61 @@
+version: '3'
+
+includes:
+  mise:
+    taskfile: ./taskfiles/mise.yml
+    internal: true
+
+tasks:
+  default:
+    silent: true
+    cmd: task --list
+
+  setup:
+    desc: Install the development tools
+    cmds:
+      - task: mise:install
+      - task: mise:luacheck
+
+  check:
+    desc: Run lint, unit tests and Rex smoke tests
+    cmds:
+      - task: lint
+      - task: test
+      - task: smoke
+
+  lint:
+    desc: Check Lua formatting and lint the source and tests
+    cmds:
+      - task: mise:ensure
+        vars: { TOOL: stylua }
+      - task: mise:ensure
+        vars: { TOOL: lua, BIN: luacheck }
+      - stylua --check .
+      - luacheck .
+
+  fmt:
+    desc: Format Lua files in place
+    cmds:
+      - task: mise:ensure
+        vars: { TOOL: stylua }
+      - stylua .
+
+  test:
+    desc: Run plugin tests without a Rex server
+    method: none
+    sources: ['*/tests/*.lua']
+    cmds:
+      - task: mise:ensure
+        vars: { TOOL: lua }
+      - for: sources
+        cmd: lua {{.ITEM | shellQuote}}
+
+  smoke:
+    desc: Test plugins on a temporary Rex server
+    method: none
+    sources: ['*/tests/smoke.sh']
+    cmds:
+      - task: mise:ensure
+        vars: { TOOL: 'http:rex' }
+      - for: sources
+        cmd: bash {{.ITEM | shellQuote}}

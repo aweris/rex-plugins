@@ -1,0 +1,18 @@
+version: '3'
+
+tasks:
+  install:
+    preconditions: &mise
+      - sh: command -v mise
+        msg: Install and activate mise from https://mise.jdx.dev/getting-started.html
+    cmd: mise install
+
+  luacheck:
+    status: [mise which -t lua luacheck]
+    cmd: mise exec -- luarocks install luacheck 1.2.0
+
+  ensure:
+    requires: { vars: [TOOL] }
+    preconditions: *mise
+    silent: true
+    cmd: bash {{.TASKFILE_DIR | shellQuote}}/scripts/ensure-mise-tool.sh {{.TOOL | shellQuote}} {{.BIN | default "" | shellQuote}}
