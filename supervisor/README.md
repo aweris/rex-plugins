@@ -1,6 +1,6 @@
 # Session Supervisor
 
-See which Rex sessions are active and which terminals need attention.
+See which Rex sessions are active and which terminals need attention. Activity updates automatically without starting an agent run.
 
 ![Session Supervisor with four mock sessions, nine tabs and one blocked terminal](preview.png)
 
@@ -16,7 +16,7 @@ Run `rex config check && rex config reload`. In a local tiled Codex terminal, ch
 
 | Key | Action |
 | --- | --- |
-| `r` | Refresh |
+| `r` | Refresh immediately |
 | `↑` / `↓` | Scroll |
 | `Enter` | Focus the agent or original terminal |
 | `Ctrl+Shift+R` | Run once |

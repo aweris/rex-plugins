@@ -40,11 +40,27 @@ done
 # A headless block needs a size before it can draw.
 "${cli[@]}" block call -s smoke resize '{"columns":120,"rows":24}'
 "${cli[@]}" block call -s smoke refresh
-for _ in {1..30}; do
-  if "${cli[@]}" capture -s smoke --trim | grep -E '^ +smoke +1 '; then
-    exit 0
-  fi
-  sleep 0.1
-done
-echo "Supervisor did not render the smoke session" >&2
-exit 1
+
+wait_for() {
+  for _ in {1..30}; do
+    if "${cli[@]}" capture -s smoke --trim | grep -E "$1"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "Supervisor did not display $1" >&2
+  return 1
+}
+wait_for '^ +smoke +1 '
+
+# Change an existing terminal in another session without refreshing the panel.
+"${cli[@]}" new worker --shell=none -- /bin/sh -c '
+  printf "\033]7501;app=review:state=blocked\007"
+  read -r line
+  printf "\033]7501;app=review:state=done\007"
+  sleep 60
+'
+wait_for '^ +worker +1 +1'
+"${cli[@]}" block call -s worker input '{"parts":[{"key":"enter"}]}'
+wait_for ' +done'
+wait_for '^ +worker +1 +—'
