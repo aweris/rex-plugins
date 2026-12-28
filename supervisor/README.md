@@ -28,7 +28,7 @@ Run `rex config check && rex config reload`. In a tiled terminal, choose **Open 
 > Custom instructions can lead to changes beyond your intended scope. Setting `agent.prompt` replaces the default safety guidance.
 > Before enabling an agent, review its instructions and grant only the permissions it needs.
 
-With `agent.command`, opening the panel starts the agent immediately. By default, it organizes sessions, renames and groups tabs, and closes exited terminals and empty sessions on **this server and all configured hosts**.
+With `agent.command`, opening the panel starts the agent immediately. By default, it organizes sessions, renames and groups tabs, and closes exited terminals and empty sessions on **this Rex server only**. It skips sessions with remote blocks or blocks whose host it cannot verify.
 
 ### Options
 

@@ -15,14 +15,9 @@ local panel = rex.block_type({
 agent.bind(panel)
 
 local function refresh(self)
-  local result = assert(rex.invoke("aweris_supervisor_goals", {}))
+  local result = assert(rex.invoke("aweris_supervisor_goals", { origin = agent.origin(self) }))
   self.cache.goals = result.goals or {}
-  local status = rex.block.call("com.superlogical.terminal", "program_status", {
-    session_id = self.options.session,
-    block_id = agent.origin(self),
-  })
-  local record = (status and status.records or {})[1]
-  self.cache.status = record and record.state or "unreported"
+  self.cache.status = result.status or "unreported"
   self.cache.time = os.date("%H:%M:%S")
   return result
 end

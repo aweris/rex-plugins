@@ -12,13 +12,24 @@ local terminal = "com.superlogical.terminal"
 local flavor = "dev.aweris.supervisor"
 local priority = { error = 5, blocked = 4, working = 3, done = 2, idle = 1 }
 
+local function local_host()
+  local status = assert(rex.call("server.status"))
+  assert(status.host_id and status.host_id ~= "", "Cannot identify this Rex server")
+  return status.host_id
+end
+
+local function is_local(block, host)
+  return not block.host and block.host_id == host
+end
+
 -- A terminal can report several processes. Count it once for attention and
--- show the most urgent activity across all terminals in its tab.
-local function activity(session_id, window)
+-- show the most urgent activity across local terminals in its tab.
+local function activity(session_id, window, host, origin)
   local state, attention, partial = nil, 0, false
+  local origin_status
   for _, layer in ipairs(window.layers or {}) do
     for _, block in ipairs(layer.blocks or {}) do
-      if block.creator_name == terminal then
+      if block.creator_name == terminal and is_local(block, host) then
         local status = rex.block.call(terminal, "program_status", {
           session_id = session_id,
           block_id = block.block_id,
@@ -26,8 +37,12 @@ local function activity(session_id, window)
         if not status then
           partial = true
         end
+        local records = status and status.records or {}
+        if block.block_id == origin and records[1] then
+          origin_status = records[1].state
+        end
         local urgent = false
-        for _, record in ipairs(status and status.records or {}) do
+        for _, record in ipairs(records) do
           if (priority[record.state] or 0) > (priority[state] or 0) then
             state = record.state
           end
@@ -41,7 +56,7 @@ local function activity(session_id, window)
       end
     end
   end
-  return state, attention, partial
+  return state, attention, partial, origin_status
 end
 
 -- The block's session API is scoped to its own session. This config action
@@ -49,8 +64,10 @@ end
 rex.action({
   name = "aweris_supervisor_goals",
   title = "Read session supervisor goals",
-  run = function()
-    local goals = {}
+  args = { origin = "string?" },
+  run = function(_, args)
+    local host = local_host()
+    local goals, status = {}, nil
     for _, session in ipairs(assert(rex.call("session.list")).sessions or {}) do
       local id = session.session_id
       local view = rex.session.view({ session_id = id })
@@ -59,7 +76,8 @@ rex.action({
         goal.tabs = #(view.windows or {})
         goal.windows = {}
         for i, window in ipairs(view.windows or {}) do
-          local state, count, partial = activity(id, window)
+          local state, count, partial, origin_status = activity(id, window, host, args.origin)
+          status = origin_status or status
           goal.windows[i] = {
             label = window.label ~= "" and window.label or "Tab " .. i,
             state = state,
@@ -72,7 +90,7 @@ rex.action({
       end
       goals[#goals + 1] = goal
     end
-    return { goals = goals }
+    return { goals = goals, status = status }
   end,
 })
 
@@ -80,15 +98,15 @@ local job = "Session supervisor run"
 
 -- A configured supervisor is unique on this server. Native detached blocks
 -- let the run finish independently and remain discoverable across a reload.
-local function active()
+local function active(host)
   local board, busy
   for _, session in ipairs(assert(rex.call("session.list")).sessions or {}) do
     local id = session.session_id
     local list = assert(rex.session.list_blocks({ session_id = id }))
     for _, b in ipairs(list.blocks or {}) do
-      if b.flavor == flavor then
+      if is_local(b, host) and b.flavor == flavor then
         board = { session = id, id = b.block_id, window = b.window_id, blocks = list.blocks }
-      elseif b.creator_name == terminal and b.label == job then
+      elseif is_local(b, host) and b.creator_name == terminal and b.label == job then
         busy = true
       end
     end
@@ -118,7 +136,8 @@ local function run(ctx, args)
   if args.every > 0 and (args.every ~= config.every or args.ttl ~= (config.ttl or 0)) then
     return { stop = true, message = "Schedule changed. Reopen the panel" }
   end
-  local board, busy = active()
+  local host = local_host()
+  local board, busy = active(host)
   if
     not board
     or not board.window
@@ -132,7 +151,12 @@ local function run(ctx, args)
   end
   local paired = false
   for _, b in ipairs(board.blocks) do
-    if b.block_id == args.origin and b.creator_name == terminal and b.window_id == board.window then
+    if
+      is_local(b, host)
+      and b.block_id == args.origin
+      and b.creator_name == terminal
+      and b.window_id == board.window
+    then
       paired = true
     end
   end
@@ -167,8 +191,9 @@ local function run(ctx, args)
 end
 
 local function open(ctx, view, window)
+  local host = local_host()
   if config.command or config.run then
-    local board, busy = active()
+    local board, busy = active(host)
     if board then
       assert(board.session == view.session_id, "A supervisor is already open in " .. board.session)
       assert(rex.session.focus_block({ block_id = board.id }))
@@ -180,15 +205,15 @@ local function open(ctx, view, window)
   local anchor = ctx.block_id or window.focused_block_id
   local found = false
   for _, block in ipairs(layer.blocks) do
-    if block.flavor == flavor then
+    if is_local(block, host) and block.flavor == flavor then
       assert(rex.session.focus_block({ block_id = block.block_id }))
       return { block_id = block.block_id }
     end
-    if block.block_id == anchor and block.creator_name == terminal then
+    if is_local(block, host) and block.block_id == anchor and block.creator_name == terminal then
       found = true
     end
   end
-  assert(found, "Open the session supervisor from a tiled terminal")
+  assert(found, "Open the session supervisor from a local tiled terminal")
 
   -- Split above the whole tiled layout. Only size the initial split.
   local tree = layer.layout
