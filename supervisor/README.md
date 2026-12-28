@@ -35,7 +35,7 @@ With `agent.command`, opening the panel starts the agent immediately. By default
 | Option | Default | Behavior |
 | --- | --- | --- |
 | `agent.command` | Off | Executable and arguments as a list. Opens a new tab with the panel above an interactive agent. |
-| `agent.run` | Off | Executable and arguments as a list. Starts a separate background run on demand or on a schedule. |
+| `agent.run` | Off | A command list starts a background process. `"paired"` sends manual and scheduled runs to the current Codex conversation. |
 | `agent.cwd` | Paired terminal’s working directory | Sets the working directory for both commands. |
 | `agent.prompt` | Built-in organizer | Replaces the default prompt. |
 | `agent.instructions` | None | Appends text to the default prompt. Cannot be combined with `agent.prompt`. |
@@ -55,6 +55,19 @@ require("aweris.supervisor").setup({
   agent = { run = { "codex", "exec" } },
 })
 ```
+
+#### Reuse an open Codex conversation
+
+Open the panel from the Codex terminal you want **Enter** to focus. This example asks that same Codex to run every five minutes. Omit `schedule` for manual runs only.
+
+```lua
+require("aweris.supervisor").setup({
+  agent = { run = "paired" },
+  schedule = { every = "5m" },
+})
+```
+
+Leave out `agent.command` and `agent.cwd`. Paired runs use the conversation’s current model. The plugin skips a run unless the original Codex process reports idle or done and the prompt appears empty. Use a dedicated conversation because the prompt can change between the check and submission. Reopen the panel after restarting Codex.
 
 #### Schedule runs
 
@@ -99,7 +112,7 @@ require("aweris.supervisor").setup({
 
 ### Reports
 
-Both commands receive the prompt as their final argument. Every prompt includes a `rex block call` to publish a report. The agent needs access to `rex` and must send one nonblank line of up to 320 UTF-8 bytes without secrets. **Run ended** means the command stopped. Check **Last report** for a fresh timestamp.
+Command lists receive the prompt as their final argument. Paired Codex reads it from the panel’s `instructions` method. Every prompt includes a `rex block call` to publish a report. The agent needs access to `rex` and must send one nonblank line of up to 320 UTF-8 bytes without secrets. **Run ended** means the process exited or the paired turn ended. Check **Last report** for a fresh timestamp.
 
 ## Compatibility
 

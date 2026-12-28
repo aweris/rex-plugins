@@ -55,7 +55,11 @@ function M.configure(opts)
   end
   validate_keys(a, { command = true, run = true, cwd = true, prompt = true, instructions = true })
   validate_command(a.command)
-  validate_command(a.run)
+  if a.run == "paired" then
+    assert(not a.command and not a.cwd, "Paired runs use the existing Codex process and directory")
+  else
+    validate_command(a.run)
+  end
   assert(a.command or a.run, "Set agent.command or agent.run")
   assert(not (a.prompt and a.instructions), "Choose prompt or instructions")
   for _, key in ipairs({ "cwd", "prompt", "instructions" }) do
@@ -81,14 +85,18 @@ function M.configure(opts)
   return config
 end
 
-function M.argv(command, prompt, session, board)
-  local argv = { table.unpack(command) }
+function M.instructions(prompt, session, board)
   local report = [[When finished, publish a verified summary to this exact Rex board.
 Use one nonblank line of at most 320 UTF-8 bytes. Exclude secrets.
 Pass a JSON object via stdin to this command:
 rex block call -s %s -b %s publish -
 Use the shape {"summary":"your summary"} with correct JSON escaping.]]
-  argv[#argv + 1] = prompt .. "\n\n" .. report:format(session, board)
+  return prompt .. "\n\n" .. report:format(session, board)
+end
+
+function M.argv(command, prompt, session, board)
+  local argv = { table.unpack(command) }
+  argv[#argv + 1] = M.instructions(prompt, session, board)
   return argv
 end
 
@@ -96,7 +104,25 @@ function M.origin(self)
   return self.state.worker or self.options.origin
 end
 
+local function request(self, scheduled)
+  return rex.invoke("aweris_supervisor_run", {
+    origin = M.origin(self),
+    every = scheduled and self.options.every or 0,
+    ttl = self.options.ttl or 0,
+    paired = self.options.paired == true,
+  })
+end
+
 function M.bind(panel)
+  panel.methods.instructions = {
+    args = {},
+    run = function(self)
+      assert(self.options.paired, "Not a paired supervisor")
+      local result = assert(request(self, false))
+      assert(result.instructions, result.message)
+      return result
+    end,
+  }
   panel.methods.bind = {
     args = { worker = "string" },
     run = function(self, args)
@@ -112,7 +138,7 @@ function M.status(self)
   return {
     enabled = opts.enabled == true,
     interactive = s.worker ~= nil,
-    running = s.job ~= nil,
+    running = s.job ~= nil or s.pending == true,
     message = self.cache.message,
     scheduled = s.next_at ~= nil,
     next_at = s.next_at,
@@ -124,17 +150,13 @@ local function launch(self, scheduled)
   if not self.options.enabled then
     return "Configure agent.run first"
   end
-  if self.state.job then
+  if self.state.job or self.state.pending then
     return "Run in progress"
   end
   if self.options.interactive and not self.state.worker then
     return "Agent unavailable"
   end
-  local result, err = rex.invoke("aweris_supervisor_run", {
-    origin = M.origin(self),
-    every = scheduled and self.options.every or 0,
-    ttl = self.options.ttl or 0,
-  })
+  local result, err = request(self, scheduled)
   if not result then
     if scheduled then
       self.state.next_at = nil
@@ -143,6 +165,9 @@ local function launch(self, scheduled)
   end
   if result.stop then
     self.state.next_at = nil
+  end
+  if self.options.paired and result.instructions then
+    return require("aweris.supervisor.paired").launch(self)
   end
   if result.block_id then
     self.state.job = result.block_id
@@ -169,14 +194,21 @@ function M.attach(self, refresh)
   end
 
   self:every(1, function()
-    if not s.job and not s.next_at then
+    if not s.job and not s.pending and not s.next_at then
       return
     end
     local now = os.time()
     if s.expires_at and now >= s.expires_at then
       s.next_at = nil
     end
-    if s.job then
+    if s.pending then
+      local message = require("aweris.supervisor.paired").poll(self)
+      if message then
+        s.pending = nil
+        self.cache.message = message
+        pcall(refresh, self)
+      end
+    elseif s.job then
       local view = rex.session.list_blocks({ session_id = opts.session })
       if not view then
         return

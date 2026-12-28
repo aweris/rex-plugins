@@ -13,6 +13,8 @@ local once = { run = command }
 for _, invalid in ipairs({
   { agent = { command = {} } },
   { agent = { run = "mock" } },
+  { agent = { run = "paired", command = command } },
+  { agent = { run = "paired", cwd = "." } },
   { agent = { run = command, prompt = "replace", instructions = "extend" } },
   { agent = { command = command }, schedule = { every = "1m" } },
   { agent = once, schedule = { every = "0s" } },

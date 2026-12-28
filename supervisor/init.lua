@@ -118,6 +118,9 @@ local function run(ctx, args)
   if args.every > 0 and (args.every ~= config.every or args.ttl ~= (config.ttl or 0)) then
     return { stop = true, message = "Schedule changed. Reopen the panel" }
   end
+  if (args.paired == true) ~= (config.run == "paired") then
+    return { stop = true, message = "Run mode changed. Reopen the panel" }
+  end
   local board, busy = active()
   if
     not board
@@ -138,6 +141,9 @@ local function run(ctx, args)
   end
   if not paired then
     return { message = "Original pane unavailable" }
+  end
+  if config.run == "paired" then
+    return { instructions = agent.instructions(config.prompt, board.session, board.id) }
   end
   if config.command then
     local status = rex.block.call(
@@ -178,33 +184,37 @@ local function open(ctx, view, window)
   end
   local layer = window.layers[1]
   local anchor = ctx.block_id or window.focused_block_id
-  local found = false
+  local origin
   for _, block in ipairs(layer.blocks) do
     if block.flavor == flavor then
       assert(rex.session.focus_block({ block_id = block.block_id }))
       return { block_id = block.block_id }
     end
     if block.block_id == anchor and block.creator_name == terminal then
-      found = true
+      origin = block
     end
   end
-  assert(found, "Open the session supervisor from a tiled terminal")
+  assert(origin, "Open the session supervisor from a tiled terminal")
 
   -- Split above the whole tiled layout. Only size the initial split.
   local tree = layer.layout
   local size = rex.block.call(terminal, "size", { block_id = anchor }) or {}
   local ratio = math.max(1 / 3, math.min(2 / 3, 56 / math.max(1, size.rows or 1)))
+  local opts = {
+    origin = anchor,
+    session = view.session_id,
+    enabled = config.run ~= nil,
+    interactive = config.command ~= nil,
+    every = config.every,
+    ttl = config.ttl,
+  }
+  if config.run == "paired" then
+    require("aweris.supervisor.paired").bind(opts, origin, window.window_id)
+  end
   local panel = rex.layout.block({
     flavor = flavor,
     label = "Session supervisor",
-    options = {
-      origin = anchor,
-      session = view.session_id,
-      enabled = config.run ~= nil,
-      interactive = config.command ~= nil,
-      every = config.every,
-      ttl = config.ttl,
-    },
+    options = opts,
   })
   if config.command then
     local tab = assert(
@@ -265,7 +275,7 @@ return {
       rex.action({
         name = "aweris_supervisor_run",
         title = "Run session supervisor",
-        args = { origin = "string", every = "number", ttl = "number" },
+        args = { origin = "string", every = "number", ttl = "number", paired = "boolean" },
         run = run,
       })
     end
