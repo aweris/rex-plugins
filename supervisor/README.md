@@ -6,100 +6,80 @@ See which Rex sessions are active and which terminals need attention.
 
 ## Setup
 
-Add this line to `~/.config/rex/init.lua` for a panel without an agent.
+Add this line to `~/.config/rex/init.lua`.
 
 ```lua
 require("aweris.supervisor")
 ```
 
-Run `rex config check && rex config reload`. In a tiled terminal, choose **Open session supervisor** from the command palette.
+Run `rex config check && rex config reload`. In a local tiled Codex terminal, choose **Open session supervisor** from the command palette. **Run** uses that conversation and its current model. Opening the panel starts no work. Other local terminals get the panel without Run.
 
 | Key | Action |
 | --- | --- |
 | `r` | Refresh |
-| `↑` `↓` | Scroll |
+| `↑` / `↓` | Scroll |
 | `Enter` | Focus the agent or original terminal |
-| `Ctrl+Shift+R` | Run once when `agent.run` is configured |
-
-## Configure a supervisor agent
+| `Ctrl+Shift+R` | Run once |
 
 > [!WARNING]
-> Scheduled runs can proceed unattended and incur costs. The plugin does not restrict what the agent can do with its permissions.
-> Custom instructions can lead to changes beyond your intended scope. Setting `agent.prompt` replaces the default safety guidance.
-> Before enabling an agent, review its instructions and grant only the permissions it needs.
+> The default task organizes sessions, renames and groups tabs, and closes exited terminals and empty sessions on **this Rex server only**. It skips sessions with remote blocks or blocks whose host it cannot verify.
+> Scheduled runs can proceed unattended and incur costs. The plugin does not restrict the agent’s permissions. Review instructions and limit permissions before running. Custom instructions can expand the scope, and `agent.prompt` replaces the default safety guidance.
 
-With `agent.command`, opening the panel starts the agent immediately. By default, it organizes sessions, renames and groups tabs, and closes exited terminals and empty sessions on **this Rex server only**. It skips sessions with remote blocks or blocks whose host it cannot verify.
+Use a dedicated Codex conversation. Run checks for the original process, an idle or done status and an empty prompt. The prompt can change between the check and submission. Reopen the panel after restarting Codex.
 
-### Options
+## Options
 
 | Option | Default | Behavior |
 | --- | --- | --- |
-| `agent.command` | Off | Executable and arguments as a list. Opens a new tab with the panel above an interactive agent. |
-| `agent.run` | Off | Executable and arguments as a list. Starts a separate background run on demand or on a schedule. |
-| `agent.cwd` | Paired terminal’s working directory | Sets the working directory for both commands. |
-| `agent.prompt` | Built-in organizer | Replaces the default prompt. |
-| `agent.instructions` | None | Appends text to the default prompt. Cannot be combined with `agent.prompt`. |
-| `schedule.every` | No schedule | Interval such as `30s`, `5m` or `1h`. Requires `agent.run`. The first run waits one interval. |
-| `schedule.ttl` | No expiry | Duration such as `8h` from the panel’s first display. Requires `schedule.every`. Active and manual runs can continue after expiry. |
+| `schedule.every` | Off | Wait one interval before the first run, then repeat. Use a positive duration such as `30s`, `5m` or `1h`. |
+| `schedule.ttl` | No expiry | Stop scheduling after this duration from the panel’s first display. Active and manual runs can continue. |
+| `agent.prompt` | Built-in organizer | Replace the default prompt. |
+| `agent.instructions` | None | Append text to the default prompt. Cannot be combined with `agent.prompt`. |
+| `agent.run` | Existing Codex | Supply a command list to launch each run as a separate background process. |
+| `agent.command` | Off | Start an interactive agent immediately in a new tab under the panel. Set `agent.run` separately to enable Run or scheduling with this option. |
+| `agent.cwd` | Terminal’s working directory | Set the working directory for explicit commands. |
 
-### Examples
+Replace the setup line with one example. Close the panel, reload Rex and reopen it.
 
-Replace the setup line with one example and adjust any project path. Close the panel, reload Rex and reopen it. Only one agent panel can run per server.
+### Schedule runs
 
-#### Enable manual runs
+Run every five minutes in the current Codex conversation. Only one panel can be scheduled per server.
 
-Press `Ctrl+Shift+R` to run the default organizer once.
+```lua
+require("aweris.supervisor").setup({ schedule = { every = "5m" } })
+```
+
+### Customize the prompt
+
+Request a read-only summary instead of organizing sessions.
 
 ```lua
 require("aweris.supervisor").setup({
-  agent = { run = { "codex", "exec" } },
+  agent = { prompt = "List blocked terminals on this server only. Make no changes." },
 })
 ```
 
-#### Schedule runs
-
-In a trusted project, start an interactive agent and run the default organizer every five minutes for eight hours.
-
-```lua
-require("aweris.supervisor").setup({
-  agent = {
-    command = { "codex" },
-    run = { "codex", "exec" },
-    cwd = rex.fs.home_dir() .. "/projects/example",
-  },
-  schedule = { every = "5m", ttl = "8h" },
-})
-```
-
-#### Customize the prompt
-
-Replace the organizer with a read-only request that runs only when you press `Ctrl+Shift+R`.
-
-```lua
-require("aweris.supervisor").setup({
-  agent = {
-    run = { "codex", "exec" },
-    prompt = "List blocked terminals on this server only. Make no changes.",
-  },
-})
-```
-
-#### Extend the default prompt
+### Extend the default prompt
 
 Keep the organizer’s usual behavior and add a naming convention for review tabs.
 
 ```lua
 require("aweris.supervisor").setup({
-  agent = {
-    run = { "codex", "exec" },
-    instructions = "Prefix review tabs with the pull request number.",
-  },
+  agent = { instructions = "Prefix review tabs with the pull request number." },
 })
 ```
 
-### Reports
+### Run in the background
 
-Both commands receive the prompt as their final argument. Every prompt includes a `rex block call` to publish a report. The agent needs access to `rex` and must send one nonblank line of up to 320 UTF-8 bytes without secrets. **Run ended** means the command stopped. Check **Last report** for a fresh timestamp.
+Start a separate process each time you press `Ctrl+Shift+R`.
+
+```lua
+require("aweris.supervisor").setup({ agent = { run = { "codex", "exec" } } })
+```
+
+## Reports
+
+Codex reads the prompt from the panel’s `instructions` method. Explicit commands receive it as their final argument. The agent needs access to `rex` to publish a report of one nonblank line up to 320 UTF-8 bytes without secrets. **Run ended** means the process exited or the turn ended. Check **Last report** for a fresh timestamp.
 
 ## Compatibility
 
