@@ -12,7 +12,7 @@ Add this line to `~/.config/rex/init.lua`.
 require("aweris.supervisor")
 ```
 
-Run `rex config check && rex config reload`. In a tiled Codex terminal, choose **Open session supervisor** from the command palette. **Run** uses that conversation and its current model. Opening the panel starts no work. Other terminals get the panel without Run.
+Run `rex config check && rex config reload`. In a local tiled Codex terminal, choose **Open session supervisor** from the command palette. **Run** uses that conversation and its current model. Opening the panel starts no work. Other local terminals get the panel without Run.
 
 | Key | Action |
 | --- | --- |
@@ -22,7 +22,7 @@ Run `rex config check && rex config reload`. In a tiled Codex terminal, choose *
 | `Ctrl+Shift+R` | Run once |
 
 > [!WARNING]
-> The default task organizes sessions, renames and groups tabs, and closes exited terminals and empty sessions on **this server and all configured hosts**.
+> The default task organizes sessions, renames and groups tabs, and closes exited terminals and empty sessions on **this Rex server only**. It skips sessions with remote blocks or blocks whose host it cannot verify.
 > Scheduled runs can proceed unattended and incur costs. The plugin does not restrict the agent’s permissions. Review instructions and limit permissions before running. Custom instructions can expand the scope, and `agent.prompt` replaces the default safety guidance.
 
 Use a dedicated Codex conversation. Run checks for the original process, an idle or done status and an empty prompt. The prompt can change between the check and submission. Reopen the panel after restarting Codex.

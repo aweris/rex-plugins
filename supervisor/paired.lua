@@ -9,13 +9,16 @@ end
 
 -- A shell may be the terminal's child. Bind to the foreground Codex only once.
 function M.bind(opts, origin, window)
+  if origin.host or not origin.host_id then
+    return false
+  end
   local process = call(opts, "process")
   local fg = process.foreground or {}
   local child = process.child or {}
   if fg.name ~= "codex" or not (fg.path or ""):match("/codex$") then
     return false
   end
-  if not (fg.pid and child.pid and origin.host_id and window) then
+  if not (fg.pid and child.pid and window) then
     return false
   end
   opts.paired = true
@@ -77,11 +80,20 @@ local function bracketed(opts)
   end
 end
 
+-- Check placement using only session metadata before querying the terminal.
+local function local_origin(opts)
+  local list = rex.session.list_blocks({ session_id = opts.session })
+  for _, block in ipairs(list and list.blocks or {}) do
+    if block.block_id == opts.origin then
+      return not block.host and block.host_id == opts.host and block.window_id == opts.window
+    end
+  end
+  return false
+end
+
 function M.launch(self)
   local opts, state = self.options, self.state
-  local origin = rex.session.describe_block({ session_id = opts.session, block_id = opts.origin })
-  local block = origin and origin.block
-  if not block or block.host_id ~= opts.host or block.window_id ~= opts.window then
+  if not local_origin(opts) then
     return "Original pane unavailable"
   end
   local record = status(opts)
@@ -114,7 +126,7 @@ end
 
 -- The terminal survives a turn. Wait for a new status instead of a block exit.
 function M.poll(self)
-  local record, s = status(self.options), self.state
+  local record, s = local_origin(self.options) and status(self.options), self.state
   if not record then
     return "Paired Codex unavailable"
   end

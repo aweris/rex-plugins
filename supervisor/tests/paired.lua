@@ -34,10 +34,11 @@ local replies = {
   format = { content = empty },
 }
 local sent = {}
-function rex.session.describe_block(args)
-  return { block = args.block_id == "block:abcd" and { window_id = "tab" } or origin }
+function rex.session.list_blocks()
+  return { blocks = { origin } }
 end
 function rex.block.call(_, method, args)
+  assert(not origin.host, "queried a remote terminal")
   assert(args.block_id == "term")
   if method == "format" and args.format == "vt" then
     return replies.cursor
@@ -48,6 +49,10 @@ function rex.block.call(_, method, args)
   end
   return assert(replies[method], method)
 end
+
+origin.host = "host:proxy"
+assert(not paired.bind(board.options, origin, "tab"))
+origin.host = nil
 
 local process = replies.process
 process.foreground = { pid = 7, name = "sh", path = "/bin/sh" }
@@ -74,6 +79,11 @@ record.owner.pid = 42
 refuse(replies.cursor, "content", "\27[4;8H")
 refuse(replies.format, "content", "my draft")
 refuse(origin, "window_id", "other")
+origin.host = "host:proxy"
+assert(paired.poll(board) == "Paired Codex unavailable")
+paired.launch(board)
+origin.host = nil
+refuse(origin, "host_id", "peer")
 
 paired.launch(board)
 now = now + 15
