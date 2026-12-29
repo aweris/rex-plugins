@@ -39,8 +39,11 @@ function env.require(name)
   if name == "aweris.supervisor.agent" then
     return agent
   end
-  assert(name == "aweris.supervisor.paired")
-  return paired
+  if name == "aweris.supervisor.paired" then
+    return paired
+  end
+  local module = assert(name:match("^aweris%.supervisor%.(%w+)$"))
+  return assert(loadfile(dir .. module .. ".lua", "t", env))()
 end
 assert(loadfile(dir .. "block.lua", "t", env))()
 local board = { options = { enabled = true, paired = true, every = 900 }, cache = {}, state = {} }

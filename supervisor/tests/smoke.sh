@@ -53,7 +53,7 @@ wait_for() {
 }
 wait_for '^ +smoke +1 '
 
-# Wide labels must leave the tab and counts visible in the smallest panel.
+# Wide labels must leave the tab and counts visible at the desktop boundary.
 "${cli[@]}" block call -s smoke resize '{"columns":78,"rows":12}'
 wide=部署工作管理控制中心组
 "${cli[@]}" new "$wide" --shell=none -- /bin/sh -c '
@@ -64,8 +64,15 @@ wide=部署工作管理控制中心组
 '
 wait_for '^ +部署工作管理控… +1 +1'
 wait_for 'Approval +部署工作管… / Window [[:xdigit:]]+'
+# Phone and keyboard-sized panes must follow the same live events.
+"${cli[@]}" block call -s smoke resize '{"columns":53,"rows":49}'
+wait_for 'Approval +Window [[:xdigit:]]+'
+wait_for "^ +$wide"
+"${cli[@]}" block call -s smoke resize '{"columns":38,"rows":7}'
+wait_for '^Approval +部署.* / Window'
 "${cli[@]}" block call -s "$wide" input '{"parts":[{"key":"enter"}]}'
-wait_for 'No local terminals need attention'
+wait_for 'Nothing needs attention'
+wait_for '^working +部署'
 "${cli[@]}" block call -s smoke resize '{"columns":120,"rows":24}'
 wait_for ' +working'
 

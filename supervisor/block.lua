@@ -1,4 +1,6 @@
 local agent = require("aweris.supervisor.agent")
+local view = require("aweris.supervisor.view")
+local compact = require("aweris.supervisor.compact")
 
 local panel = rex.block_type({
   name = "dev.aweris.supervisor",
@@ -104,6 +106,10 @@ panel.methods.jump = {
 
 local function scroll(by)
   return function(self)
+    if self.cache.compact_offset then
+      self.cache.compact_offset = self.cache.compact_offset + by
+      return {}
+    end
     self.cache.offset = (self.cache.offset or 0) + by
     self.cache.attention_offset = (self.cache.attention_offset or 0) + by
     return {}
@@ -112,31 +118,8 @@ end
 panel.methods.up = { title = "Scroll up", keys = "up", args = {}, run = scroll(-1) }
 panel.methods.down = { title = "Scroll down", keys = "down", args = {}, run = scroll(1) }
 
-local style = rex.tui.style
-local ink = style({ bold = true })
-local accent = style({ fg = "#238492", bold = true })
-local alert = style({ fg = "#bf681d", bold = true })
-
--- Rex has no cell-width helper. Budget two cells for non-ASCII characters
--- so wide names cannot cover the next column. Leave one cell for the ellipsis.
-local function clip_at(s, width)
-  local cells, cut = 0, nil
-  for i, code in utf8.codes(s) do
-    cells = cells + (code < 128 and 1 or 2)
-    if cells >= width then
-      cut = cut or i
-    end
-    if cells > width then
-      return cut
-    end
-  end
-end
-
-local function label(s, width)
-  s = s:gsub("%c", " ")
-  local cut = clip_at(s, width)
-  return cut and s:sub(1, cut - 1) .. "…" or s
-end
+local ink, accent, alert = view.ink, view.accent, view.alert
+local label, clip_at = view.label, view.clip_at
 
 local function duration(seconds)
   if seconds >= 3600 then
@@ -222,14 +205,7 @@ local function draw_overview(f, right, goals, tabs)
 end
 
 local function draw_attention(f, c, right, goals, report)
-  local items = {}
-  for _, goal in ipairs(goals) do
-    for _, tab in ipairs(goal.windows or {}) do
-      for _, reason in ipairs(tab.reasons or {}) do
-        items[#items + 1] = { reason = reason, session = goal.name, tab = tab.label }
-      end
-    end
-  end
+  local items = view.attention(goals)
   -- Reserve the report heading, timestamp and summary even at the minimum height.
   local rows = math.min(#items, f.height - (report and 11 or 7))
   local offset = math.max(0, math.min(c.attention_offset or 0, #items - rows))
@@ -244,14 +220,11 @@ local function draw_attention(f, c, right, goals, report)
     count = (offset + 1) .. last .. " / " .. count
   end
   f:print(right, 7, alert("NEEDS ATTENTION  " .. count))
-  local width = f.width - right - 14
+  local width = f.width - right - 11
   for i = 1, rows do
     local item = items[offset + i]
-    local session_width = math.min(#item.session, math.floor(width / 2))
-    local session = label(item.session, session_width)
-    local tab = label(item.tab, width - session_width)
     f:print(right, 7 + i, alert(item.reason))
-    f:print(right + 10, 7 + i, session .. " / " .. tab)
+    f:print(right + 10, 7 + i, view.tab_label(item, width))
   end
   return 9 + rows
 end
@@ -289,22 +262,22 @@ function panel:draw(f)
     end)
   end
   local w, h = f.width, f.height
-  if w < 78 or h < 12 then
-    f:print(1, 1, alert("Supervisor   Expand to 78 × 12"))
-    return
-  end
   local goals, tabs = c.goals or {}, 0
   for _, g in ipairs(goals) do
     tabs = tabs + (g.tabs or 0)
   end
 
+  local info = agent.status(self)
+  if w < 78 or h < 12 then
+    return compact(f, c, tabs, report, info.enabled and run_status(info))
+  end
+  c.compact_offset = nil
   local right = math.min(w - 36, math.floor(w * 2 / 3))
   local wide = w >= 168
   f:print(3, 2, ink("Supervisor"))
   f:print(17, 2, "This server · " .. (c.time or "…"))
   local status = c.status or "unknown"
   local warn = status == "blocked" or status == "error"
-  local info = agent.status(self)
   local target = info.interactive and "Agent" or "Terminal"
   f:print(wide and right or 43, 2, (warn and alert or ink)(target .. " / " .. status))
   local keys = "r Refresh   ↑ ↓ Scroll   Enter Focus " .. target:lower()
