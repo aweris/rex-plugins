@@ -4,6 +4,10 @@ See active sessions on this Rex server. **Needs attention** shows which session 
 
 ![Session Supervisor showing an approval request, a question and an error in mock sessions](preview.png)
 
+## Small screens
+
+<img src="preview-mobile.png" width="383" alt="Supervisor on a phone showing three mock alerts above activity grouped by session">
+
 ## Setup
 
 Add this line to `~/.config/rex/init.lua`.
