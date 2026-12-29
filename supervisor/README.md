@@ -1,8 +1,8 @@
 # Session Supervisor
 
-See which Rex sessions are active and which terminals need attention. Activity updates automatically without starting an agent run.
+See active sessions on this Rex server. **Needs attention** shows which session and tab need input or reported an error. Entries clear automatically as work resumes.
 
-![Session Supervisor with four mock sessions, nine tabs and one blocked terminal](preview.png)
+![Session Supervisor showing an approval request, a question and an error in mock sessions](preview.png)
 
 ## Setup
 
