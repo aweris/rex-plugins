@@ -53,8 +53,8 @@ end
 local env = setmetatable({ rex = rex }, { __index = _G })
 local dir = (arg[0]:match("^(.*[/\\])") or "") .. "../"
 function env.require(name)
-  assert(name == "aweris.supervisor.agent")
-  return assert(loadfile(dir .. "agent.lua", "t", env))()
+  local module = assert(name:match("^aweris%.supervisor%.(%w+)$"))
+  return assert(loadfile(dir .. module .. ".lua", "t", env))()
 end
 assert(loadfile(dir .. "init.lua", "t", env))()
 assert(loadfile(dir .. "block.lua", "t", env))()
@@ -137,3 +137,44 @@ rendered = {}
 board.state.report.summary = "Dépôt vérifié côté équipe réseau OK"
 panel.draw(board, frame)
 assert(rendered["réseau OK"], "wrap accented reports without dropping the final words")
+
+-- Compact scrolling is per tab, independent of the two desktop columns.
+local function draw(width, height)
+  frame.width, frame.height = width, height
+  rendered = {}
+  panel.draw(board, frame)
+end
+session.name = "release"
+session.windows[2] = { label = "Lint", state = "working" }
+session.tabs = 2
+board.options.enabled = true
+draw(38, 4)
+assert(rendered.Question and rendered.Error and rendered["release / Build"])
+assert(not rendered.working)
+panel.methods.down.run(board)
+draw(38, 4)
+assert(rendered.Error and rendered.working and not rendered.Question)
+draw(78, 12)
+assert(rendered.Question and not rendered.Error)
+draw(100, 4)
+assert(rendered.Question and not rendered.working)
+
+-- Keep distinguishing suffixes when the full path fits a narrow row.
+session.name = "release-staging-a"
+draw(38, 7)
+assert(rendered["release-staging-a / Build"])
+session.name = "release"
+draw(53, 49)
+assert(rendered["NEEDS ATTENTION  2 ?"] and rendered.Build and rendered.release)
+assert(rendered.ACTIVITY and rendered.Lint and rendered["LAST REPORT"])
+session.windows[1] = { label = "Build", state = "done" }
+session.attention = 0
+draw(53, 49)
+assert(not rendered["Nothing needs attention"], "missing data is not an all clear")
+session.partial = nil
+draw(53, 49)
+assert(rendered["Nothing needs attention"] and rendered.done)
+
+-- Intermediate sizes during a resize can be smaller than a section label.
+board.cache.goals = { { name = "empty", tabs = 0 } }
+draw(1, 5)
