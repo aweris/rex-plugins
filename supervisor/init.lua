@@ -10,6 +10,7 @@ rex.plugin({ name = "aweris.supervisor", module = "aweris.supervisor.block" })
 
 local terminal = "com.superlogical.terminal"
 local flavor = "dev.aweris.supervisor"
+local blocked = { permission = "Approval", question = "Question", auth = "Sign in" }
 local priority = { error = 5, blocked = 4, working = 3, done = 2, idle = 1 }
 
 local function local_host()
@@ -25,7 +26,7 @@ end
 -- A terminal can report several processes. Count it once for attention and
 -- show the most urgent activity across local terminals in its tab.
 local function activity(session_id, window, host, origin)
-  local state, attention, partial = nil, 0, false
+  local state, reasons, partial = nil, {}, false
   local origin_status
   for _, layer in ipairs(window.layers or {}) do
     for _, block in ipairs(layer.blocks or {}) do
@@ -41,22 +42,24 @@ local function activity(session_id, window, host, origin)
         if block.block_id == origin and records[1] then
           origin_status = records[1].state
         end
-        local urgent = false
+        local reason
         for _, record in ipairs(records) do
           if (priority[record.state] or 0) > (priority[state] or 0) then
             state = record.state
           end
-          if record.state == "blocked" or record.state == "error" then
-            urgent = true
+          if record.state == "error" then
+            reason = "Error"
+          elseif record.state == "blocked" and (not reason or reason == "Blocked") then
+            reason = blocked[record.kind] or "Blocked"
           end
         end
-        if urgent then
-          attention = attention + 1
+        if reason then
+          reasons[#reasons + 1] = reason
         end
       end
     end
   end
-  return state, attention, partial, origin_status
+  return state, reasons, partial, origin_status
 end
 
 -- The block's session API is scoped to its own session. This config action
@@ -76,13 +79,14 @@ rex.action({
         goal.tabs = #(view.windows or {})
         goal.windows = {}
         for i, window in ipairs(view.windows or {}) do
-          local state, count, partial, origin_status = activity(id, window, host, args.origin)
+          local state, reasons, partial, origin_status = activity(id, window, host, args.origin)
           status = origin_status or status
           goal.windows[i] = {
             label = window.label ~= "" and window.label or "Tab " .. i,
             state = state,
+            reasons = #reasons > 0 and reasons or nil,
           }
-          goal.attention = goal.attention + count
+          goal.attention = goal.attention + #reasons
           if partial then
             goal.partial = true
           end

@@ -53,6 +53,22 @@ wait_for() {
 }
 wait_for '^ +smoke +1 '
 
+# Wide labels must leave the tab and counts visible in the smallest panel.
+"${cli[@]}" block call -s smoke resize '{"columns":78,"rows":12}'
+wide=部署工作管理控制中心组
+"${cli[@]}" new "$wide" --shell=none -- /bin/sh -c '
+  printf "\033]7501;app=review:state=blocked:kind=permission\007"
+  read -r line
+  printf "\033]7501;app=review:state=working\007"
+  sleep 60
+'
+wait_for '^ +部署工作管理控… +1 +1'
+wait_for 'Approval +部署工作管… / Window [[:xdigit:]]+'
+"${cli[@]}" block call -s "$wide" input '{"parts":[{"key":"enter"}]}'
+wait_for 'No local terminals need attention'
+"${cli[@]}" block call -s smoke resize '{"columns":120,"rows":24}'
+wait_for ' +working'
+
 # Change an existing terminal in another session without refreshing the panel.
 "${cli[@]}" new worker --shell=none -- /bin/sh -c '
   printf "\033]7501;app=review:state=blocked\007"

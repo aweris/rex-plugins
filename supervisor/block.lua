@@ -104,6 +104,7 @@ panel.methods.jump = {
 local function scroll(by)
   return function(self)
     self.cache.offset = (self.cache.offset or 0) + by
+    self.cache.attention_offset = (self.cache.attention_offset or 0) + by
     return {}
   end
 end
@@ -115,11 +116,25 @@ local ink = style({ bold = true })
 local accent = style({ fg = "#238492", bold = true })
 local alert = style({ fg = "#bf681d", bold = true })
 
-local function label(s, width)
-  if utf8.len(s) > width then
-    s = s:sub(1, utf8.offset(s, width) - 1) .. "…"
+-- Rex has no cell-width helper. Budget two cells for non-ASCII characters
+-- so wide names cannot cover the next column. Leave one cell for the ellipsis.
+local function clip_at(s, width)
+  local cells, cut = 0, nil
+  for i, code in utf8.codes(s) do
+    cells = cells + (code < 128 and 1 or 2)
+    if cells >= width then
+      cut = cut or i
+    end
+    if cells > width then
+      return cut
+    end
   end
-  return (s:gsub("%c", " "))
+end
+
+local function label(s, width)
+  s = s:gsub("%c", " ")
+  local cut = clip_at(s, width)
+  return cut and s:sub(1, cut - 1) .. "…" or s
 end
 
 local function duration(seconds)
@@ -170,7 +185,8 @@ local function draw_sessions(f, c, right, goals, tabs)
     f:print(3, y, ink(label(g.name or g.id, count - 5)))
     f:print(count, y, tostring(g.tabs or "?"))
     local none = (g.partial or not g.tabs) and "?" or "—"
-    f:print(count + 7, y, g.attention > 0 and alert(tostring(g.attention)) or none)
+    local count_label = tostring(g.attention) .. (g.partial and " ?" or "")
+    f:print(count + 7, y, g.attention > 0 and alert(count_label) or none)
     y = y + stride
     if details then
       for j, tab in ipairs(g.windows or {}) do
@@ -192,38 +208,71 @@ local function draw_sessions(f, c, right, goals, tabs)
 end
 
 local function draw_overview(f, right, goals, tabs)
-  local attention, partial = 0, false
-  for _, goal in ipairs(goals) do
-    attention = attention + goal.attention
-    if goal.partial or not goal.tabs then
-      partial = true
-    end
-  end
   f:print(right, 7, accent("OVERVIEW"))
   local totals = ("Sessions %d   ·   Tabs %d"):format(#goals, tabs)
   f:print(right, 8, ink(totals))
-  f:print(right, 10, (attention > 0 and alert or ink)("Blocked or in error · " .. attention))
-  if partial then
-    f:print(right, 11, "Some status data unavailable")
+  for _, goal in ipairs(goals) do
+    if goal.partial or not goal.tabs then
+      f:print(right, 10, "Some status data unavailable")
+      return
+    end
   end
+  f:print(right, 10, "No local terminals need attention")
 end
 
-local function draw_report(f, right, report)
+local function draw_attention(f, c, right, goals, report)
+  local items = {}
+  for _, goal in ipairs(goals) do
+    for _, tab in ipairs(goal.windows or {}) do
+      for _, reason in ipairs(tab.reasons or {}) do
+        items[#items + 1] = { reason = reason, session = goal.name, tab = tab.label }
+      end
+    end
+  end
+  -- Reserve the report heading, timestamp and summary even at the minimum height.
+  local rows = math.min(#items, f.height - (report and 11 or 7))
+  local offset = math.max(0, math.min(c.attention_offset or 0, #items - rows))
+  c.attention_offset = offset
+  if rows == 0 then
+    return
+  end
+
+  local count = #items
+  if rows < count then
+    local last = rows > 1 and "–" .. (offset + rows) or ""
+    count = (offset + 1) .. last .. " / " .. count
+  end
+  f:print(right, 7, alert("NEEDS ATTENTION  " .. count))
+  local width = f.width - right - 14
+  for i = 1, rows do
+    local item = items[offset + i]
+    local session_width = math.min(#item.session, math.floor(width / 2))
+    local session = label(item.session, session_width)
+    local tab = label(item.tab, width - session_width)
+    f:print(right, 7 + i, alert(item.reason))
+    f:print(right + 10, 7 + i, session .. " / " .. tab)
+  end
+  return 9 + rows
+end
+
+local function draw_report(f, right, report, top)
   local w, h = f.width, f.height
-  f:print(right, 7, accent("LAST REPORT"))
-  f:print(right, 8, "Received   " .. report.received)
+  f:print(right, top, accent("LAST REPORT"))
+  f:print(right, top + 1, "Received   " .. report.received)
   local line, width = "", math.min(w - right - 1, 68)
-  local y = 10
+  local y = math.min(h, top + 3)
   for word in report.summary:gmatch("%S+") do
-    if line ~= "" and utf8.len(line) + utf8.len(word) + 1 > width then
+    local next_line = line == "" and word or line .. " " .. word
+    if line ~= "" and clip_at(next_line, width) then
       if y >= h then
         line = line .. "…"
         break
       end
       f:print(right, y, ink(label(line, width)))
-      y, line = y + 1, ""
+      y, line = y + 1, word
+    else
+      line = next_line
     end
-    line = line == "" and word or line .. " " .. word
   end
   f:print(right, y, ink(label(line, width)))
 end
@@ -270,9 +319,10 @@ function panel:draw(f)
     return
   end
   draw_sessions(f, c, right, goals, tabs)
+  local top = draw_attention(f, c, right, goals, report)
   if report then
-    draw_report(f, right, report)
-  else
+    draw_report(f, right, report, top or 7)
+  elseif not top then
     draw_overview(f, right, goals, tabs)
   end
 end
