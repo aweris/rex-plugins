@@ -136,7 +136,7 @@ function M.poll(self)
       return "Delivery uncertain"
     end
   elseif ready(record) or record.state == "error" then
-    return "Run ended"
+    return "Run ended", ready(record)
   end
 end
 

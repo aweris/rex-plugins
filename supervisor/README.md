@@ -43,7 +43,9 @@ Replace the setup line with one example. Close the panel, reload Rex and reopen 
 
 ### Schedule runs
 
-Run every five minutes in the current Codex conversation. Only one panel can be scheduled per server.
+Only one panel can be scheduled per server. This example checks every five minutes in the current Codex conversation.
+
+The built-in organizer skips intervals when Rex reports no changes since a verified run. Use **Run now** for work that leaves no session, process or status change. Custom prompts, extra instructions and background commands still run every interval.
 
 ```lua
 require("aweris.supervisor").setup({ schedule = { every = "5m" } })

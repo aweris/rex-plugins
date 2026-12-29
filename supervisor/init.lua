@@ -174,7 +174,15 @@ local function run(ctx, args)
     return { message = "Original pane unavailable" }
   end
   if config.paired then
-    return { instructions = agent.instructions(config.prompt, board.session, board.id) }
+    local result = { instructions = agent.instructions(config.prompt, board.session, board.id) }
+    if config.organizer and args.starting then
+      local scan = require("aweris.supervisor.inventory")
+      local ok, inventory = pcall(scan, host, board.id, args.origin)
+      if ok then
+        result.inventory = inventory
+      end
+    end
+    return result
   end
   if config.command then
     local status = rex.block.call(
@@ -313,7 +321,13 @@ rex.action({
 rex.action({
   name = "aweris_supervisor_run",
   title = "Run session supervisor",
-  args = { origin = "string", every = "number", ttl = "number", paired = "boolean" },
+  args = {
+    origin = "string",
+    every = "number",
+    ttl = "number",
+    paired = "boolean",
+    starting = "boolean?",
+  },
   run = run,
 })
 
