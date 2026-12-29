@@ -79,6 +79,7 @@ function M.configure(opts)
   if opts.schedule ~= nil then
     assert(paired or a.run, "Scheduling a separate agent requires agent.run")
     validate_keys(opts.schedule, { every = true, ttl = true })
+    config.organizer = paired and not a.prompt and not a.instructions
     config.every = duration(opts.schedule.every)
     if opts.schedule.ttl ~= nil then
       config.ttl = duration(opts.schedule.ttl)
@@ -106,9 +107,10 @@ function M.origin(self)
   return self.state.worker or self.options.origin
 end
 
-local function request(self, scheduled)
+local function request(self, scheduled, starting)
   return rex.invoke("aweris_supervisor_run", {
     origin = M.origin(self),
+    starting = starting == true,
     every = scheduled and self.options.every or 0,
     ttl = self.options.ttl or 0,
     paired = self.options.paired == true,
@@ -122,6 +124,12 @@ function M.bind(panel)
       assert(self.options.paired, "Not a paired supervisor")
       local result = assert(request(self, false))
       assert(result.instructions, result.message)
+      if self.state.pending and self.cache.before then
+        result.instructions = result.instructions
+          .. '\nOnly if all eligible local checks succeeded, include "checked":"'
+          .. self.state.at
+          .. '" in the report JSON. Omit it on an incomplete or failed check.'
+      end
       return result
     end,
   }
@@ -158,9 +166,10 @@ local function launch(self, scheduled)
   if self.options.interactive and not self.state.worker then
     return "Agent unavailable"
   end
-  local result, err = request(self, scheduled)
+  local result, err = request(self, scheduled, true)
   if not result then
-    if scheduled then
+    self.cache.verified = nil
+    if scheduled and not self.options.paired then
       self.state.next_at = nil
     end
     return "Run unavailable: " .. tostring(err)
@@ -169,6 +178,11 @@ local function launch(self, scheduled)
     self.state.next_at = nil
   end
   if self.options.paired and result.instructions then
+    local cache = self.cache
+    if scheduled and result.inventory and result.inventory == cache.verified then
+      return "No changes"
+    end
+    cache.before, cache.verified, cache.checked = result.inventory, nil, nil
     return require("aweris.supervisor.paired").launch(self)
   end
   if result.block_id then
@@ -204,8 +218,13 @@ function M.attach(self, refresh)
       s.next_at = nil
     end
     if s.pending then
-      local message = require("aweris.supervisor.paired").poll(self)
+      local message, success = require("aweris.supervisor.paired").poll(self)
       if message then
+        -- Compare the next tick to the start, so changes during a turn are not lost.
+        if success and self.cache.checked then
+          self.cache.verified = self.cache.before
+        end
+        self.cache.before, self.cache.checked = nil, nil
         s.pending = nil
         self.cache.message = message
         pcall(refresh, self)

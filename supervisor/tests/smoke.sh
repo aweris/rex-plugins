@@ -15,7 +15,7 @@ trap '
 config="$tmp/.config/rex"
 mkdir -p "$config/aweris/supervisor"
 cp supervisor/*.lua "$config/aweris/supervisor/"
-echo 'require("aweris.supervisor")' > "$config/init.lua"
+echo 'require("aweris.supervisor").setup({schedule={every="15m"}})' > "$config/init.lua"
 socket="unix://$tmp/rex.sock"
 cli=(env -i HOME="$tmp" PATH="$PATH" SHELL=/bin/sh REX_RUNTIME_DIR="$tmp"
      REX_CONFIG="$config/init.lua" rex --autostart=false)
@@ -64,3 +64,42 @@ wait_for '^ +worker +1 +1'
 "${cli[@]}" block call -s worker input '{"parts":[{"key":"enter"}]}'
 wait_for ' +done'
 wait_for '^ +worker +1 +—'
+
+# Probe the production launch check without submitting a turn to a real agent.
+origin=$("${cli[@]}" block call -s smoke snapshot | sed -n 's/.*"origin":"\([^"]*\)".*/\1/p')
+scan() {
+  "${cli[@]}" do -s smoke aweris_supervisor_run origin="$origin" every=900 ttl=0 paired=true starting=true --json
+}
+"${cli[@]}" new other --shell=none -- /bin/sh -c '
+  printf "\033]7501;app=test:state=done\007"
+  read -r line
+  printf "\033]7501;app=test:state=blocked\007"
+  read -r line
+  exit 1
+'
+wait_for '^ +other +1 '
+before=$(scan)
+grep -q '"inventory"' <<<"$before"
+"${cli[@]}" session move worker --index 1
+[[ $(scan) == "$before" ]]
+
+"${cli[@]}" block call -s other input '{"parts":[{"key":"enter"}]}'
+wait_for '^ +other +1 +1'
+after=$(scan)
+[[ $after != "$before" ]]
+grep -q '"inventory"' <<<"$after"
+"${cli[@]}" block swap -s smoke shell 'Session supervisor'
+swapped=$(scan)
+grep -q '"inventory"' <<<"$swapped"
+[[ $swapped != "$after" ]]
+"${cli[@]}" block call -s other input '{"parts":[{"key":"enter"}]}'
+for _ in {1..30}; do
+  ended=$(scan)
+  if ! grep -q '"inventory"' <<<"$ended"; then
+    grep -q '"instructions"' <<<"$ended"
+    exit 0
+  fi
+  sleep 0.1
+done
+echo "Exited terminal was considered unchanged" >&2
+exit 1

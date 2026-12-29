@@ -62,7 +62,7 @@ panel.methods.run_now = {
 
 panel.methods.publish = {
   description = "Publish a short supervisor report",
-  args = { summary = "string" },
+  args = { summary = "string", checked = "string?" },
   run = function(self, args)
     local summary = args.summary
     assert(
@@ -70,6 +70,7 @@ panel.methods.publish = {
       "Use one line up to 320 bytes"
     )
     refresh(self)
+    self.cache.checked = self.state.pending and args.checked == tostring(self.state.at)
     self.state.report = { summary = summary, received = os.date("%Y-%m-%d %H:%M") }
     return self.state.report
   end,
