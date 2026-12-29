@@ -1,0 +1,26 @@
+{
+  "name": "link",
+  "description": "Exchange messages with participants in a Rex Link hub.",
+  "hooks": {
+    "SessionStart": [{
+      "matcher": "startup",
+      "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/adapter.py\" > /dev/null" }]
+    }],
+    "SessionEnd": [{
+      "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/adapter.py\" > /dev/null" }]
+    }]
+  },
+  "experimental": {
+    "monitors": [{
+      "name": "inbox",
+      "description": "Rex Link direct messages",
+      "when": "on-skill-invoke:link:rex-link",
+      "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/adapter.py\" worker"
+    }, {
+      "name": "delegation",
+      "description": "Rex Link delegation replies",
+      "when": "on-skill-invoke:link:delegate-in-rex",
+      "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/adapter.py\" supervisor"
+    }]
+  }
+}
